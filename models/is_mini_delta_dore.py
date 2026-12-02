@@ -119,25 +119,13 @@ class is_mini_delta_dore(models.Model):
             #attachment=attachment.decode('iso-8859-1').encode('utf8')
             csvfile = attachment.split("\n")
             csvfile = csv.reader(csvfile, delimiter=';')
-            tsemaines={}
             tmois={}
             tdates=[]
             for lig, row in enumerate(csvfile):
                 if lig==2:
-                    annee=date.today().year
                     ct=1
                     for cel in row:
                         if ct==10:
-                            #** Recherche du lundi de chaque semaine ***********
-                            d=datetime.strptime(cel, '%d/%m/%y')
-                            for i in range(0,365):
-                                semaine='S'+d.strftime('%W/%Y')
-                                #Test si lundi
-                                if d.isoweekday()==1:
-                                    tsemaines[semaine]=d
-                                d = d + timedelta(days=+1)   # Date +1 jour
-                            #***************************************************
-
                             #** Recherche du premier jour de chaque mois *******
                             d=datetime.strptime(cel, '%d/%m/%y')
                             for i in range(0,24):  # 24 mois pour couvrir une période plus large
@@ -157,21 +145,25 @@ class is_mini_delta_dore(models.Model):
                         #** Dates en jours => Lundi précédent ******************
                         if ct>=10 and ct<(10+nb_jours):
                             tdates.append([cel,date_lundi])
-                            annee=d.year
+                            date_precedente=datetime.strptime(cel.strip(), '%d/%m/%y')
 
-                        #* Dates en semaines => Lundi de la semaine ************
+                        #* Dates en semaines (numéros ISO) => Lundi de la semaine
                         if ct>=(10+nb_jours) and ct<(10+nb_jours+nb_semaines):
                             cel=cel.strip()
                             if cel[0:1]=="S" and len(cel)==2:
                                 cel="S0%s"%cel[1:2]
-                            semaine=cel+'/'+str(annee)
-                            d=tsemaines[semaine]
+                            num_semaine=int(cel[1:])
+                            # Premier lundi portant ce numéro de semaine ISO à partir de la semaine de la colonne précédente
+                            d=date_precedente - timedelta(days=date_precedente.weekday())
+                            while d.isocalendar()[1]!=num_semaine:
+                                d = d + timedelta(days=7)
+                                if d>date_precedente+timedelta(days=371):
+                                    raise ValidationError("Semaine %s introuvable dans le fichier"%cel)
                             tdates.append([cel,d])
+                            date_precedente=d
                             # Mémoriser l'année et le mois de la dernière semaine traitée
                             annee_derniere_semaine=d.year
                             mois_derniere_semaine=d.month
-                            d = d + timedelta(days=7) # Ajoute 7 jours => semaine suivant
-                            annee=d.year # Année de la semaine suivante
 
                         #* Dates en mois => 1er lundi du mois ******************
                         if ct>=(10+nb_jours+nb_semaines) and ct<(10+nb_jours+nb_semaines+nb_mois):
@@ -181,6 +173,9 @@ class is_mini_delta_dore(models.Model):
                             # Initialisation de l'année des mois à partir de la dernière semaine traitée
                             if ct==(10+nb_jours+nb_semaines):
                                 annee_mois=annee_derniere_semaine
+                                # Ex : dernière semaine S53 (lundi 28/12/2026) puis Janvier => Janvier 2027
+                                if num_mois_int<mois_derniere_semaine:
+                                    annee_mois+=1
                                 num_mois_precedent=num_mois_int
                             # Détection du passage à l'année suivante (ex: Décembre -> Janvier)
                             elif num_mois_int < num_mois_precedent and num_mois_precedent == 12:
