@@ -347,8 +347,9 @@ class is_galia_base_um(models.Model):
 
     @api.depends('location_id')
     def _compute_emplacement_pi(self):
+        # Emplacement dont les UM peuvent être réintégrées en production (case cochée sur PI et C2I)
         for obj in self:
-            obj.emplacement_pi = obj.location_id.name=='PI' and obj.location_id.usage=='internal'
+            obj.emplacement_pi = obj.location_id.is_reintegration_um and obj.location_id.usage=='internal'
 
 
     @api.depends('active','mixte','location_id','uc_ids')
