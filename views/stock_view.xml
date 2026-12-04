@@ -33,6 +33,7 @@
                 <xpath expr="//field[@name='usage']" position="after">
                     <field name="control_quality" />
                     <field name="is_stock_client" />
+                    <field name="is_exclu_inventaire_individuel" />
                 </xpath>
             </field>
         </record>
@@ -49,6 +50,7 @@
                 <xpath expr="//field[@name='usage']" position="after">
                     <field name="control_quality" optional="show"/>
                     <field name="is_stock_client" optional="show"/>
+                    <field name="is_exclu_inventaire_individuel" optional="show"/>
                     <field name="scrap_location"  optional="show"/>
                 </xpath>
             </field>

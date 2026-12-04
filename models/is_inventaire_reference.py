@@ -442,6 +442,8 @@ class is_inventaire_reference(models.Model):
             raise ValidationError("Plusieurs emplacements internes %s"%name)
         if location.is_stock_client:
             raise ValidationError("%s est un stock client (consignation) : exclu de l'inventaire"%name)
+        if location.is_exclu_inventaire_individuel:
+            raise ValidationError("%s est exclu de l'inventaire individuel"%name)
         self.location_id = location.id
         if self.product_id:
             self._actualiser()
@@ -497,7 +499,11 @@ class is_inventaire_reference(models.Model):
             if len(ucs_um.product_id)>1:
                 raise ValidationError("UM %s mixte sans UC de la référence %s"%(um.name, product.is_code))
             raise ValidationError("UM %s : article %s, autre référence que %s"%(um.name, ucs_um.product_id.is_code, product.is_code))
-        deja = self.scan_ids.filtered(lambda s: s.um_id==um and not s.retire)
+        # Stock de l'emplacement exclu considéré comme juste : l'UM doit y être déplacée avec son stock (outils habituels)
+        # avant d'être scannée ailleurs, sinon la validation compterait son stock en double
+        if um.active and um.location_id.is_exclu_inventaire_individuel:
+            raise ValidationError("UM %s enregistrée en %s (exclu de l'inventaire individuel) : à déplacer avant de la scanner"%(um.name, um.location_id.name))
+        deja =self.scan_ids.filtered(lambda s: s.um_id==um and not s.retire)
         if deja:
             raise ValidationError("UM %s déjà comptée en %s par %s"%(um.name, deja[0].location_id.name, deja[0].user_id.name))
 
@@ -603,8 +609,8 @@ class is_inventaire_reference(models.Model):
 
 
     def _calculer_locations(self):
-        "Emplacements internes (hors stock client) avec du stock ou des UM actives de l'article, plus les emplacements scannés"
-        domain_location = [('location_id.usage','=','internal'), ('location_id.is_stock_client','=',False)]
+        "Emplacements internes (hors stock client et emplacements exclus) avec du stock ou des UM actives de l'article, plus les emplacements scannés"
+        domain_location = [('location_id.usage','=','internal'), ('location_id.is_stock_client','=',False), ('location_id.is_exclu_inventaire_individuel','=',False)]
         quants = self.env['stock.quant'].sudo().search([('product_id','=',self.product_id.id), ('quantity','!=',0)] + domain_location)
         ucs    = self.env['is.galia.base.uc'].search([('product_id','=',self.product_id.id), ('um_active','=',True)] + domain_location)
         scans  = self.scan_ids.filtered(lambda s: not s.retire)
