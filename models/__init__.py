@@ -107,3 +107,4 @@ from . import is_fusionner_um
 from . import is_inventaire_reference
 from . import is_reception_sous_traitance
 from . import is_retour_client
+from . import is_reintegration_um

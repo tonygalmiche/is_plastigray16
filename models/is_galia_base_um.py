@@ -411,11 +411,8 @@ class is_galia_base_um(models.Model):
             return [self.id, "non imprimée : %s"%erreur, True]
 
 
-    def reintegrer_pi_production_action(self):
-        # Déplace l'UM et le stock de ses UC de PI vers ATELIER
-        atelier_id = self._get_location_id()
-        if not atelier_id:
-            raise ValidationError("Emplacement ATELIER non trouvé")
+    def controler_reintegration_pi(self):
+        "Contrôles avant la réintégration en production (aussi faits au scan de l'UM dans l'application de scan)"
         for obj in self:
             if not obj.active:
                 raise ValidationError("Réintégration impossible car l'UM %s est archivée"%obj.name)
@@ -429,6 +426,15 @@ class is_galia_base_um(models.Model):
                 raise ValidationError("Réintégration impossible car l'UM %s est dans le bon de transfert %s"%(obj.name,obj.bon_transfert_id.name))
             if not obj.uc_ids:
                 raise ValidationError("Réintégration impossible car l'UM %s ne contient aucune UC"%obj.name)
+
+
+    def reintegrer_pi_production_action(self):
+        # Déplace l'UM et le stock de ses UC de PI vers ATELIER
+        atelier_id = self._get_location_id()
+        if not atelier_id:
+            raise ValidationError("Emplacement ATELIER non trouvé")
+        for obj in self:
+            obj.controler_reintegration_pi()
             obj.location_dest_id = atelier_id
             obj.deplacer_um_action()
             # UM en attente d'être complétée par le premier scan d'UC sur une presse (THEIA), qui la rouvrira
