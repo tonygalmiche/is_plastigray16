@@ -404,6 +404,28 @@ class is_galia_base_uc(models.Model):
         return [(lot, self.qt_pieces)]
 
 
+    def _action_mouvements(self, titre):
+        """Historique des mouvements de stock des articles et des lots de ces UC (production, déplacements, livraisons,
+        inventaires...), calculé seulement au clic sur le bouton Mouvements"""
+        lots = self.env['stock.lot']
+        for uc in self:
+            for lot, qt_pieces in uc.get_lots():
+                lots |= lot
+        return {
+            'name'     : titre,
+            'type'     : 'ir.actions.act_window',
+            'res_model': 'stock.move.line',
+            'view_mode': 'tree,form',
+            'domain'   : [('product_id','in',self.product_id.ids), ('lot_id','in',lots.ids)],
+            'context'  : {'create': False},
+        }
+
+
+    def voir_mouvements_action(self):
+        for obj in self:
+            return obj._action_mouvements("Mouvements UC %s"%obj.num_eti)
+
+
     def get_qt_par_lot(self):
         "Quantités par lot de l'UC (voir get_lots) et stock du lot dans l'emplacement de l'UC"
         self.ensure_one()

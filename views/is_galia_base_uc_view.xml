@@ -24,6 +24,15 @@
                         />
                     </header>
                     <sheet>
+                        <div class="oe_button_box" name="button_box">
+                            <button
+                                name="voir_mouvements_action"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-exchange"
+                                string="Mouvements"
+                            />
+                        </div>
                         <field name="anomalie" invisible="1"/>
                         <widget name="web_ribbon" title="Archivé" bg_color="bg-danger" attrs="{'invisible': [('active', '=', True)]}"/>
                         <field name="active" invisible="1"/>

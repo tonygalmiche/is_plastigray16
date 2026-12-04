@@ -602,6 +602,11 @@ class is_galia_base_um(models.Model):
             return res
 
 
+    def voir_mouvements_action(self):
+        for obj in self:
+            return obj.uc_ids._action_mouvements("Mouvements UM %s"%obj.name)
+
+
     def imprimer_etiquette_um_action(self):
         for obj in self : 
             cdes = self.env['is.commande.externe'].search([('name','=',"imprimer-etiquette-um")])

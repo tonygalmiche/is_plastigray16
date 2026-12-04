@@ -74,6 +74,14 @@
                             >
                                 <field name="nb_uc" widget="statinfo" string="UC"/>
                             </button>
+                            <button
+                                name="voir_mouvements_action"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-exchange"
+                                string="Mouvements"
+                                attrs="{'invisible': [('uc_ids', '==', [])]}"
+                            />
                         </div>
                         <field name="information" invisible="1"/>
                         <field name="anomalie"    invisible="1"/>
