@@ -34,6 +34,7 @@
                     <field name="control_quality" />
                     <field name="is_stock_client" />
                     <field name="is_exclu_inventaire_individuel" />
+                    <field name="is_reintegration_um" />
                 </xpath>
             </field>
         </record>
@@ -51,6 +52,7 @@
                     <field name="control_quality" optional="show"/>
                     <field name="is_stock_client" optional="show"/>
                     <field name="is_exclu_inventaire_individuel" optional="show"/>
+                    <field name="is_reintegration_um" optional="show"/>
                     <field name="scrap_location"  optional="show"/>
                 </xpath>
             </field>

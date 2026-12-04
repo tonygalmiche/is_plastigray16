@@ -15,6 +15,7 @@ class stock_location(models.Model):
     control_quality = fields.Boolean(u'Contrôle qualité', default=False)
     is_stock_client = fields.Boolean('Stock client (consignation)', default=False, help="Stock en consignation chez le client : les UM des bons de transfert vers cet emplacement passent directement dans l'emplacement Client et cet emplacement est exclu des comparatifs stock / UC")
     is_exclu_inventaire_individuel = fields.Boolean("Exclu de l'inventaire individuel", default=False, help="Emplacement ignoré par l'inventaire d'une référence par scan (ex : ATELIER, 03) : son stock est considéré comme juste et n'est pas modifié. Une UM enregistrée dans cet emplacement doit être déplacée avant d'être scannée ailleurs")
+    is_reintegration_um = fields.Boolean("Réintégration des UM en production", default=False, help="Les UM de cet emplacement (ex : PI, C2I) peuvent être réintégrées en production : UM et stock déplacés vers ATELIER, puis UM complétée par le premier scan d'UC du même article sur une presse")
 
     def name_get(self):
         res = []
