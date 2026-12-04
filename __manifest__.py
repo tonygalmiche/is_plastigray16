@@ -235,6 +235,7 @@ Module Odoo 16 pour Plastigray
         "report/is_comparatif_tarif_reception.xml",
         "report/is_comparatif_lot_appro_prix.xml",
         "report/is_stock_quant.xml",
+        "report/is_quant_date_entree.xml",
         "report/is_purchase_order_line.xml",
 
         "wizard/assistent_report_view.xml",

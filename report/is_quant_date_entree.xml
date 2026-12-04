@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+<data>
+
+    <!-- Demande 2209 : quants dont la date d'entrée est postérieure de plus d'un jour à la création du lot -->
+    <record id="is_quant_date_entree_tree_view" model="ir.ui.view">
+        <field name="name">is_quant_date_entree_tree_view</field>
+        <field name="model">is.quant.date.entree</field>
+        <field name="arch" type="xml">
+            <tree create="0" edit="0" delete="0">
+                <header>
+                    <button name="remettre_date_creation_lot_action" type="object" string="Remettre la date d'entrée à la date de création du lot" class="btn-primary" groups="is_plastigray16.is_administration_vente_group"/>
+                </header>
+                <field name="product_id" widget="many2one_clickable"/>
+                <field name="location_id"/>
+                <field name="lot_id" widget="many2one_clickable"/>
+                <field name="quantite" sum="Total"/>
+                <field name="date_entree"/>
+                <field name="date_lot"/>
+                <field name="ecart"/>
+            </tree>
+        </field>
+    </record>
+    <record id="is_quant_date_entree_search_view" model="ir.ui.view">
+        <field name="name">is_quant_date_entree_search_view</field>
+        <field name="model">is.quant.date.entree</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="product_id"/>
+                <field name="location_id"/>
+                <field name="lot_id"/>
+                <group string="Regrouper par">
+                    <filter string="Article"     name="group_by_product_id"  context="{'group_by': 'product_id'}"/>
+                    <filter string="Emplacement" name="group_by_location_id" context="{'group_by': 'location_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="is_quant_date_entree_action" model="ir.actions.act_window">
+        <field name="name">Dates d'entrée à corriger</field>
+        <field name="res_model">is.quant.date.entree</field>
+        <field name="view_mode">tree</field>
+    </record>
+
+</data>
+</odoo>

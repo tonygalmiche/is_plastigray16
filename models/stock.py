@@ -123,8 +123,14 @@ class stock_quant(models.Model):
         return res
 
 
-
-
+    @api.model
+    def _update_available_quantity(self, product_id, location_id, quantity, lot_id=None, package_id=None, owner_id=None, in_date=None):
+        """Demande 2209 : la date d'entrée d'un lot n'est jamais postérieure à sa date de création.
+        Odoo ignore la date d'un quant à 0 ou négatif et prend la date du jour : un lot remis en stock
+        (inventaire, correction manuelle, retour client) perdait sa date et faussait le FIFO"""
+        if lot_id and quantity > 0 and location_id.usage == 'internal' and lot_id.create_date:
+            in_date = min(in_date, lot_id.create_date) if in_date else lot_id.create_date
+        return super()._update_available_quantity(product_id, location_id, quantity, lot_id=lot_id, package_id=package_id, owner_id=owner_id, in_date=in_date)
 
 
     @api.onchange('location_id', 'product_id', 'lot_id', 'package_id', 'owner_id')

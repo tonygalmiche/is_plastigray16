@@ -1708,6 +1708,15 @@
             ref('is_rsp_production_group'),
         ])]"/>
     </record>
+    <record id="is_quant_date_entree_menu" model="ir.ui.menu" >
+        <field name="name">Dates d'entrée à corriger</field>
+        <field name="sequence">30</field>
+        <field name="parent_id" eval="ref('is_analyse_stock_menu')"/>
+        <field name="action"    ref="is_quant_date_entree_action"/>
+        <field name="groups_id" eval="[(6,0,[
+            ref('is_administration_vente_group'),
+        ])]"/>
+    </record>
     <record id="is_stock_valorise_menu" model="ir.ui.menu" >
         <field name="name">Stocks valorisés</field>
         <field name="sequence">40</field>
