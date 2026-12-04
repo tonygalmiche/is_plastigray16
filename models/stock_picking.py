@@ -741,8 +741,9 @@ class stock_picking(models.Model):
                     ]
                     if obj.state!='done':
                         raise ValidationError("Cette réception n'est pas à l'état 'Fait' !")
-                    # UM archivées comprises (demande 2210) : sinon, à la réimpression d'un BL dont des UM ont été
-                    # archivées après la livraison, leurs UC étaient vidées par l'écriture ci-dessous
+                    # UM et UC archivées comprises (demande 2210) : sinon, à la réimpression d'un BL dont des UM ou
+                    # des UC ont été archivées après la livraison (ex : UC archivée comme doublon), leurs UC étaient
+                    # vidées par l'écriture ci-dessous. um.uc_ids reprend le contexte active_test=False des UM
                     ums=self.env['is.galia.base.um'].with_context(active_test=False).search(filtre)
                     test=True
                     for um in ums:

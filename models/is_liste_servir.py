@@ -983,9 +983,10 @@ class is_liste_servir(models.Model):
 
 
     def affecter_uc_aux_lignes_ls_action(self):
-        # Demande 2210 : affectation calculée en mémoire (même règle qu'avant : UC par quantité décroissante, sans
-        # dépasser la quantité de la ligne), puis écriture des seules UC dont la ligne change. Avant, remise à vide
-        # de toutes les UC puis une recherche et une écriture par UC (10 à 20 s pour 400 UC)
+        # Demande 2210 : affectation calculée en mémoire (même règle et même résultat qu'avant : UC par quantité
+        # décroissante, sans dépasser la quantité de la ligne), puis écriture des seules UC dont la ligne change.
+        # Avant, remise à vide de toutes les UC puis une recherche et une écriture par UC (15 à 100 s pour 200 à
+        # 800 UC). Sert au certificat, pas au BL ni au DESADV (affectation_uc_aux_lignes_des_livraisons)
         for obj in self:
             ucs_ls = self.env['is.galia.base.uc'].search([('liste_servir_id','=',obj.id)])
             affectation = {}  # uc.id -> ligne de liste à servir
@@ -999,16 +1000,6 @@ class is_liste_servir(models.Model):
                                 if qt<=line.quantite:
                                     affectation[uc.id] = line
                                     qt_par_ligne[line.id] = qt
-
-            #** Article sur plusieurs lignes dont une ne tombe pas juste ******
-            # => recherche d'une répartition exacte des UC (sinon affectation ci-dessus conservée)
-            for product, lines, ucs in obj._get_articles_plusieurs_lignes():
-                if all(qt_par_ligne.get(line.id, 0)==line.quantite for line in lines):
-                    continue
-                repartition = ucs.repartir_uc([(line, line.quantite) for line in lines])
-                if repartition:
-                    affectation.update(repartition)
-            #******************************************************************
 
             #** Écriture des seules UC modifiées ******************************
             ucs_ls |= self.env['is.galia.base.uc'].browse(list(affectation))
