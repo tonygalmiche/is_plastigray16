@@ -209,6 +209,7 @@ class is_liste_servir(models.Model):
     commande_odoo_id       = fields.Many2one('sale.order', 'Commande Odoo', readonly=True, tracking=True, help="Clé de découpage de la liste à servir (1 BL par commande Odoo)")
     product_id             = fields.Many2one('product.product', 'Référence client', readonly=True, tracking=True, help="Clé de découpage de la liste à servir (1 BL par référence client)")
     alerte_obligatoire     = fields.Text("Champs obligatoires", compute='_compute_alerte_obligatoire', store=False, readonly=True)
+    alerte_uc              = fields.Text("Alerte UC", compute='_compute_alerte_uc', store=False, readonly=True, help="Demande 2210 : UC à cheval sur 2 commandes")
     nb_uc_ids              = fields.Integer(u"Nb UCs", compute='_compute_nb_uc_um_ids', store=False, readonly=True)
     nb_um_ids              = fields.Integer(u"Nb UMs", compute='_compute_nb_uc_um_ids', store=False, readonly=True)
 
@@ -946,26 +947,80 @@ class is_liste_servir(models.Model):
         return res
 
 
-    def affecter_uc_aux_lignes_ls_action(self):
+    def _get_articles_plusieurs_lignes(self):
+        """Demande 2210 : articles présents sur plusieurs lignes de la liste à servir, avec leurs lignes et leurs
+        UC scannées (dans l'ordre des UM puis par quantité décroissante, comme affecter_uc_aux_lignes_ls_action)"""
+        self.ensure_one()
+        res = []
+        for product in self.line_ids.mapped('product_id'):
+            lines = self.line_ids.filtered(lambda l: l.product_id==product)
+            if len(lines)<2:
+                continue
+            ucs = self.env['is.galia.base.uc']
+            for um in self.galia_um_ids:
+                ucs += um.uc_ids.filtered(lambda uc: uc.product_id==product).sorted(key=lambda uc: uc.qt_pieces, reverse=True)
+            res.append((product, lines, ucs))
+        return res
+
+
+    @api.depends('line_ids', 'galia_um_ids')
+    def _compute_alerte_uc(self):
+        """Demande 2210 : article sur plusieurs lignes, toutes les UC scannées (total des UC = total des lignes)
+        et aucune répartition exacte des UC sur les lignes : une UC est à cheval sur 2 commandes"""
         for obj in self:
-            ucs = self.env['is.galia.base.uc'].search([('liste_servir_id','=',obj.id)], order='qt_pieces desc')
-            for uc in ucs:
-                uc.ls_line_id=False
+            alerte = []
+            if obj.state=='analyse':
+                for product, lines, ucs in obj._get_articles_plusieurs_lignes():
+                    if sum(ucs.mapped('qt_pieces'))!=sum(lines.mapped('quantite')):
+                        continue
+                    if not ucs.repartir_uc([(line, line.quantite) for line in lines]):
+                        alerte.append("%s : lignes de %s : aucune répartition exacte des UC (%s) sur les lignes, une UC est à cheval sur 2 commandes : appoint à refaire commande par commande" % (
+                            product.is_code,
+                            ", ".join(str(int(q)) for q in lines.mapped('quantite')),
+                            ", ".join(str(q) for q in sorted(set(ucs.mapped('qt_pieces')))),
+                        ))
+            obj.alerte_uc = "\n".join(alerte) or False
+
+
+    def affecter_uc_aux_lignes_ls_action(self):
+        # Demande 2210 : affectation calculée en mémoire (même règle qu'avant : UC par quantité décroissante, sans
+        # dépasser la quantité de la ligne), puis écriture des seules UC dont la ligne change. Avant, remise à vide
+        # de toutes les UC puis une recherche et une écriture par UC (10 à 20 s pour 400 UC)
+        for obj in self:
+            ucs_ls = self.env['is.galia.base.uc'].search([('liste_servir_id','=',obj.id)])
+            affectation = {}  # uc.id -> ligne de liste à servir
+            qt_par_ligne = {}  # line.id -> quantité des UC affectées
             for line in obj.line_ids:
                 for um in obj.galia_um_ids:
                     if line.product_id==um.product_id:
-                        ucs = self.env['is.galia.base.uc'].search([('um_id','=',um.id)], order='qt_pieces desc')
-                        for uc in ucs:
-                            if not uc.ls_line_id:
-                                lines2 = self.env['is.galia.base.uc'].search([('ls_line_id','=',line.id)], order='qt_pieces desc')
-                                qt = uc.qt_pieces
-                                for l in lines2:
-                                    qt+=l.qt_pieces
+                        for uc in um.uc_ids.sorted(key=lambda uc: uc.qt_pieces, reverse=True):
+                            if uc.id not in affectation:
+                                qt = qt_par_ligne.get(line.id, 0)+uc.qt_pieces
                                 if qt<=line.quantite:
-                                    uc.ls_line_id=line.id
-            lines = self.env['is.galia.base.uc'].search([('liste_servir_id','=',obj.id),('ls_line_id','=',False)])
-            nb=len(lines)
+                                    affectation[uc.id] = line
+                                    qt_par_ligne[line.id] = qt
+
+            #** Article sur plusieurs lignes dont une ne tombe pas juste ******
+            # => recherche d'une répartition exacte des UC (sinon affectation ci-dessus conservée)
+            for product, lines, ucs in obj._get_articles_plusieurs_lignes():
+                if all(qt_par_ligne.get(line.id, 0)==line.quantite for line in lines):
+                    continue
+                repartition = ucs.repartir_uc([(line, line.quantite) for line in lines])
+                if repartition:
+                    affectation.update(repartition)
+            #******************************************************************
+
+            #** Écriture des seules UC modifiées ******************************
+            ucs_ls |= self.env['is.galia.base.uc'].browse(list(affectation))
+            nb = 0
+            for uc in ucs_ls:
+                line = affectation.get(uc.id, self.env['is.liste.servir.line'])
+                if uc.ls_line_id!=line:
+                    uc.ls_line_id = line.id
+                if not line:
+                    nb+=1
             obj.uc_non_affectes = nb
+            #******************************************************************
 
 
 class is_liste_servir_line(models.Model):

@@ -66,6 +66,70 @@ class is_galia_base_uc(models.Model):
             obj.emplacement_ci = obj.location_id.name=='CI' and obj.location_id.usage=='internal'
 
 
+    def repartir_uc(self, lignes, max_essais=10000):
+        """Demande 2210 : recherche d'une répartition exacte des UC (self, d'un même article) sur plusieurs lignes
+        (lignes de liste à servir ou de livraison) : la somme des UC de chaque ligne doit être égale à sa quantité.
+        lignes : liste de (clé, quantité).
+        Retourne {uc.id: clé} ou False si aucune répartition exacte n'existe (une UC est alors à cheval sur
+        2 commandes) ou si le nombre d'essais est dépassé.
+        Résultat identique pour les mêmes données : les UC sont prises dans l'ordre de self."""
+        quantites = [int(round(quantite)) for cle, quantite in lignes]
+        if not self or sum(self.mapped('qt_pieces'))!=sum(quantites):
+            return False
+        tailles = sorted(set(self.mapped('qt_pieces')), reverse=True)
+        stock   = tuple(len(self.filtered(lambda uc: uc.qt_pieces==taille)) for taille in tailles)
+        essais  = [0]
+        memo    = {}
+
+        class EssaisDepasses(Exception):
+            pass
+
+        def combinaisons(reste, k, stock):
+            # Nombre d'UC de chaque taille (à partir de la taille k) dont la somme fait reste
+            essais[0]+=1
+            if essais[0]>max_essais:
+                raise EssaisDepasses()
+            if reste==0:
+                yield (0,)*(len(tailles)-k)
+                return
+            if k==len(tailles):
+                return
+            for nb in range(min(stock[k], reste//tailles[k]), -1, -1):
+                for suite in combinaisons(reste-nb*tailles[k], k+1, stock):
+                    yield (nb,)+suite
+
+        def repartir(i, stock):
+            # Nombre d'UC de chaque taille pour les lignes i et suivantes, ou None
+            if i==len(quantites):
+                return [] if not any(stock) else None
+            if (i, stock) not in memo:
+                res = None
+                for nbs in combinaisons(quantites[i], 0, stock):
+                    suite = repartir(i+1, tuple(s-nb for s, nb in zip(stock, nbs)))
+                    if suite is not None:
+                        res = [nbs]+suite
+                        break
+                memo[(i, stock)] = res
+            return memo[(i, stock)]
+
+        try:
+            nbs_par_ligne = repartir(0, stock)
+        except EssaisDepasses:
+            return False
+        if nbs_par_ligne is None:
+            return False
+
+        #** UC prises dans l'ordre de self pour chaque taille *****************
+        ucs_par_taille = {taille: [uc for uc in self if uc.qt_pieces==taille] for taille in tailles}
+        affectation = {}
+        for (cle, quantite), nbs in zip(lignes, nbs_par_ligne):
+            for taille, nb in zip(tailles, nbs):
+                for uc in ucs_par_taille[taille][:nb]:
+                    affectation[uc.id] = cle
+                ucs_par_taille[taille] = ucs_par_taille[taille][nb:]
+        return affectation
+
+
     def reintegrer_ci_production_action(self):
         # Archive l'UC et son UM et remet le stock de l'UC de CI vers ATELIER
         for obj in self:

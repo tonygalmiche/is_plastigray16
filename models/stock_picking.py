@@ -283,6 +283,17 @@ class stock_picking(models.Model):
             for move in obj.move_ids_without_package:
                 if move.quantity_done!=move.is_qt_uc:
                     alerte.append("%s : La quantité scannée (%s) ne correspond pas à la quantité livrée (%s) !"%(move.product_id.is_code,move.is_qt_uc,move.quantity_done))
+
+            #** Demande 2210 : article sur plusieurs lignes, total des UC juste mais pas ligne par ligne
+            # (l'affectation cherche déjà une répartition exacte : il n'y en a pas)
+            moves = obj.move_ids_without_package
+            for product in moves.mapped('product_id'):
+                moves_article = moves.filtered(lambda m: m.product_id==product)
+                if len(moves_article)<2:
+                    continue
+                if any(m.quantity_done!=m.is_qt_uc for m in moves_article) and sum(moves_article.mapped('quantity_done'))==sum(moves_article.mapped('is_qt_uc')):
+                    alerte.append("%s : aucune répartition exacte des UC sur les lignes, une UC est à cheval sur 2 commandes !"%(product.is_code))
+            #******************************************************************
             if len(alerte):
                 alerte='\n'.join(alerte)
             else:
@@ -702,12 +713,27 @@ class stock_picking(models.Model):
         for obj in self:
             liste_servir_id = obj.sale_id.is_liste_servir_id.id
             if liste_servir_id:
+                moves = obj.move_ids_without_package.sorted(key=lambda l: (l.quantity_done), reverse=False)
+                if moves and obj.state!='done':
+                    raise ValidationError("Cette réception n'est pas à l'état 'Fait' !")
+
+                #** Demande 2210 : pas de nouveau calcul si l'affectation est déjà juste
+                # (réimpression d'un ancien BL : affectation et corrections manuelles conservées)
+                ucs_affectees = self.env['is.galia.base.uc'].sudo().with_context(active_test=False).search([
+                    ('stock_move_id','in',moves.ids),
+                ])
+                qt_par_move = {}
+                for uc in ucs_affectees:
+                    qt_par_move[uc.stock_move_id.id] = qt_par_move.get(uc.stock_move_id.id, 0)+uc.qt_pieces
+                if moves and all(qt_par_move.get(move.id, 0)==move.product_uom_qty for move in moves):
+                    continue
+                #**************************************************************
+
                 #** Calcul de l'affectation des lignes de livraisons aux UC ***
                 # Calculée en mémoire puis écrite par l'ORM (et non plus par une remise à vide en SQL suivie d'une
                 # réaffectation) : seules les UC dont la ligne de livraison change sont écrites, et le changement
                 # apparaît dans le chatter
                 affectation = {}  # uc.id -> move
-                moves = obj.move_ids_without_package.sorted(key=lambda l: (l.quantity_done), reverse=False)
                 for move in moves:
                     quantite = move.product_uom_qty
                     filtre=[
@@ -715,7 +741,9 @@ class stock_picking(models.Model):
                     ]
                     if obj.state!='done':
                         raise ValidationError("Cette réception n'est pas à l'état 'Fait' !")
-                    ums=self.env['is.galia.base.um'].search(filtre)
+                    # UM archivées comprises (demande 2210) : sinon, à la réimpression d'un BL dont des UM ont été
+                    # archivées après la livraison, leurs UC étaient vidées par l'écriture ci-dessous
+                    ums=self.env['is.galia.base.um'].with_context(active_test=False).search(filtre)
                     test=True
                     for um in ums:
                         ucs = um.uc_ids.sorted(key=lambda l: (l.qt_pieces), reverse=False)
@@ -725,6 +753,31 @@ class stock_picking(models.Model):
                                 quantite=quantite-uc.qt_pieces
                                 if quantite<=0:
                                     test=False
+                #**************************************************************
+
+                #** Demande 2210 : article sur plusieurs lignes dont une ne tombe pas juste
+                # => recherche d'une répartition exacte des UC (sinon affectation ci-dessus conservée)
+                ucs_parcourues = False  # UC dans l'ordre de parcours de l'affectation ci-dessus, lues seulement si écart
+                qt_par_move = {}
+                for uc in self.env['is.galia.base.uc'].browse(list(affectation)):
+                    move = affectation[uc.id]
+                    qt_par_move[move.id] = qt_par_move.get(move.id, 0)+uc.qt_pieces
+                for product in moves.mapped('product_id'):
+                    moves_article = moves.filtered(lambda m: m.product_id==product)
+                    if len(moves_article)<2:
+                        continue
+                    if all(qt_par_move.get(move.id, 0)==move.product_uom_qty for move in moves_article):
+                        continue
+                    if ucs_parcourues is False:
+                        ucs_parcourues = self.env['is.galia.base.uc']
+                        for um in self.env['is.galia.base.um'].with_context(active_test=False).search([('liste_servir_id','=',liste_servir_id)]):
+                            ucs_parcourues += um.uc_ids.sorted(key=lambda l: (l.qt_pieces), reverse=False)
+                    ucs_article = ucs_parcourues.filtered(lambda uc: uc.product_id==product)
+                    repartition = ucs_article.repartir_uc([(move, move.product_uom_qty) for move in moves_article])
+                    if repartition:
+                        for uc in ucs_article:
+                            affectation.pop(uc.id, None)
+                        affectation.update(repartition)
                 #**************************************************************
 
                 #** Écriture des seules UC modifiées **************************

@@ -132,6 +132,12 @@
                                 attrs="{'invisible': [('alerte_obligatoire','=', False)]}"
                             />
                         </div>
+                        <div style="background:orange;font-size:11pt;;font-family:courier, courier new, serif" attrs="{'invisible':[('alerte_uc','=',False)]}">
+                            <field
+                                name="alerte_uc" nolabel="1"
+                                attrs="{'invisible': [('alerte_uc','=', False)]}"
+                            />
+                        </div>
                         <field name="line_ids" nolabel="1">
                             <tree editable="bottom"  create="false"  decoration-danger="livrable == False" limit="2000">
                                 <field name="sequence"       invisible="1"/>
