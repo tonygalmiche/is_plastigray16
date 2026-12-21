@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     "name"     : "Module Odoo 16 pour Plastigray",
-    "version"  : "16.0.0.12",
+    "version"  : "16.0.0.13",
     "author"   : "InfoSaône",
     "category" : "InfoSaône",
     "description": """
