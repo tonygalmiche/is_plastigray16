@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+        <record id="is_impression_galia_seq" model="ir.sequence">
+            <field name="name">Impression des étiquettes Galia</field>
+            <field name="code">is.impression.galia</field>
+            <field name="prefix">IG-</field>
+            <field name="padding">6</field>
+            <field name="company_id" eval="False"/>
+        </record>
+
+        <!-- is.impression.galia -->
+        <record model="ir.ui.view" id="is_impression_galia_form_view">
+            <field name="name">is_impression_galia_form_view</field>
+            <field name="model">is.impression.galia</field>
+            <field name="arch" type="xml">
+                <form>
+                    <header>
+                        <button
+                            name="imprimer_action"
+                            string="Imprimer"
+                            type="object"
+                            class="oe_highlight"
+                            attrs="{'invisible': ['|', ('state', '!=', 'brouillon'), ('bloquant', '=', True)]}"
+                        />
+                        <button
+                            name="relancer_action"
+                            string="Relancer l'impression"
+                            type="object"
+                            class="oe_highlight"
+                            attrs="{'invisible': [('state', '!=', 'erreur')]}"
+                        />
+                        <button
+                            name="nouvelle_action"
+                            string="Nouvelle impression"
+                            type="object"
+                            attrs="{'invisible': [('state', '=', 'brouillon')]}"
+                        />
+                        <field name="state" widget="statusbar" statusbar_visible="brouillon,termine"/>
+                    </header>
+                    <sheet>
+                        <div class="oe_button_box" name="button_box">
+                            <button
+                                name="voir_etiquettes_action"
+                                type="object"
+                                class="oe_stat_button"
+                                icon="fa-barcode"
+                                attrs="{'invisible': [('state', '=', 'brouillon')]}"
+                            >
+                                <field name="nb_etiquettes" string="Étiquettes" widget="statinfo"/>
+                            </button>
+                        </div>
+                        <field name="bloquant" invisible="1"/>
+                        <field name="besoin_quantite" invisible="1"/>
+                        <field name="besoin_reimprimer" invisible="1"/>
+                        <field name="quantite_autorisee" invisible="1"/>
+                        <field name="reimpression_autorisee" invisible="1"/>
+                        <field name="fichier_nom" invisible="1"/>
+                        <div class="alert alert-danger" role="alert" attrs="{'invisible': ['|', ('state', '!=', 'erreur'), ('message', '=', False)]}">
+                            <field name="message"/>
+                        </div>
+                        <div class="alert alert-info" role="status" attrs="{'invisible': ['|', ('state', '=', 'erreur'), ('message', '=', False)]}">
+                            <field name="message"/>
+                        </div>
+                        <group>
+                            <group>
+                                <field name="name" attrs="{'invisible': [('name', '=', False)]}"/>
+                                <field name="type_eti" widget="radio" options="{'horizontal': True}" attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
+                                <field name="code" invisible="1"/>
+                                <field name="purchase_nb_lignes" invisible="1"/>
+                                <field
+                                    name="production_id"
+                                    options="{'no_create': True, 'no_open': True}"
+                                    attrs="{'invisible': [('type_eti', '!=', 'OF')], 'required': [('type_eti', '=', 'OF')], 'readonly': [('state', '!=', 'brouillon')]}"
+                                />
+                                <field
+                                    name="purchase_id"
+                                    options="{'no_create': True, 'no_open': True}"
+                                    attrs="{'invisible': [('type_eti', '!=', 'Commande')], 'required': [('type_eti', '=', 'Commande')], 'readonly': [('state', '!=', 'brouillon')]}"
+                                />
+                                <field
+                                    name="purchase_line_id"
+                                    options="{'no_create': True, 'no_open': True}"
+                                    attrs="{'invisible': ['|', ('type_eti', '!=', 'Commande'), ('purchase_nb_lignes', '&lt;', 2)], 'readonly': [('state', '!=', 'brouillon')]}"
+                                />
+                                <field
+                                    name="article_id"
+                                    options="{'no_create': True, 'no_open': True}"
+                                    attrs="{'invisible': [('type_eti', '!=', 'CodePG')], 'required': [('type_eti', '=', 'CodePG')], 'readonly': [('state', '!=', 'brouillon')]}"
+                                />
+                                <field name="product_id" options="{'no_open': True}" attrs="{'invisible': [('type_eti', '=', 'CodePG')]}"/>
+                                <field name="carton_debut" options="{'format': false}" attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
+                                <field name="carton_fin" options="{'format': false}" attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
+                                <field name="quantite" attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
+                                <div colspan="2" class="text-muted" attrs="{'invisible': [('state', '!=', 'brouillon')]}">
+                                    Quantité à 0 : celle de l'étiquette déjà imprimée, sinon celle du conditionnement
+                                </div>
+                            </group>
+                            <group>
+                                <field name="imprimante_id" options="{'no_create': True, 'no_open': True}" attrs="{'readonly': [('state', '=', 'termine')]}"/>
+                                <field name="fichier_zpl" attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
+                                <field name="fichier" filename="fichier_nom" attrs="{'invisible': [('fichier', '=', False)]}"/>
+                                <!-- Champs texte masqués (impression_galia.scss) et non password="1" : Firefox ne propose pas de les enregistrer -->
+                                <field
+                                    name="mdp_reimprimer"
+                                    class="o_is_mdp_masque"
+                                    autocomplete="off"
+                                    attrs="{'invisible': ['|', ('besoin_reimprimer', '=', False), ('reimpression_autorisee', '=', True)]}"
+                                />
+                                <field
+                                    name="mdp_quantite"
+                                    class="o_is_mdp_masque"
+                                    autocomplete="off"
+                                    attrs="{'invisible': ['|', ('besoin_quantite', '=', False), ('quantite_autorisee', '=', True)]}"
+                                />
+                                <field name="user_id" attrs="{'invisible': [('user_id', '=', False)]}"/>
+                                <field name="date_impression" attrs="{'invisible': [('date_impression', '=', False)]}"/>
+                            </group>
+                        </group>
+                        <field name="analyse_html" nolabel="1"/>
+                    </sheet>
+                    <div class="oe_chatter">
+                        <field name="message_follower_ids"/>
+                        <field name="message_ids"/>
+                    </div>
+                </form>
+            </field>
+        </record>
+        <record model="ir.ui.view" id="is_impression_galia_tree_view">
+            <field name="name">is_impression_galia_tree_view</field>
+            <field name="model">is.impression.galia</field>
+            <field name="arch" type="xml">
+                <tree>
+                    <field name="name"/>
+                    <field name="date_impression"/>
+                    <field name="user_id"/>
+                    <field name="type_eti"/>
+                    <field name="code"/>
+                    <field name="carton_debut"/>
+                    <field name="carton_fin"/>
+                    <field name="nb_etiquettes" string="Nb étiquettes" sum="Total"/>
+                    <field name="quantite"/>
+                    <field name="imprimante_id"/>
+                    <field name="create_uid" optional="hide"/>
+                    <field name="create_date" optional="hide"/>
+                    <field
+                        name="state"
+                        widget="badge"
+                        decoration-info="state=='brouillon'"
+                        decoration-success="state=='termine'"
+                        decoration-danger="state=='erreur'"
+                    />
+                </tree>
+            </field>
+        </record>
+        <record model="ir.ui.view" id="is_impression_galia_search_view">
+            <field name="name">is_impression_galia_search_view</field>
+            <field name="model">is.impression.galia</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="code"/>
+                    <field name="ligne_ids" string="N° étiquette" filter_domain="[('ligne_ids.num_eti', '=', self)]"/>
+                    <field name="name"/>
+                    <field name="user_id"/>
+                    <field name="imprimante_id"/>
+                    <filter name="erreur" string="Erreurs d'impression" domain="[('state', '=', 'erreur')]"/>
+                    <filter name="reimpression" string="Réimpressions" domain="[('ligne_ids.reimpression', '=', True)]"/>
+                    <filter name="anomalie" string="Avec anomalies" domain="[('anomalies', '!=', False), ('anomalies', '!=', '')]"/>
+                </search>
+            </field>
+        </record>
+        <!-- is.impression.galia.ligne -->
+        <record model="ir.ui.view" id="is_impression_galia_ligne_tree_view">
+            <field name="name">is_impression_galia_ligne_tree_view</field>
+            <field name="model">is.impression.galia.ligne</field>
+            <field name="arch" type="xml">
+                <tree create="false" edit="false" delete="false" limit="200">
+                    <field name="impression_id" optional="hide"/>
+                    <field name="num_carton" options="{'format': false}"/>
+                    <field name="num_eti" options="{'format': false}"/>
+                    <field name="reimpression"/>
+                    <field name="quantite_avant"/>
+                    <field name="quantite"/>
+                    <field name="uc_ids" widget="many2many_tags" optional="hide"/>
+                    <field name="anomalie"/>
+                </tree>
+            </field>
+        </record>
+        <record model="ir.actions.act_window" id="is_impression_galia_action">
+            <field name="name">Impressions étiquettes GALIA</field>
+            <field name="res_model">is.impression.galia</field>
+            <field name="view_mode">tree,form</field>
+        </record>
+        <!-- Action du menu : ouvre is_impression_galia_action sur le formulaire (impression_galia.js) -->
+        <record model="ir.actions.client" id="is_impression_galia_menu_action">
+            <field name="name">Imprimer étiquettes GALIA</field>
+            <field name="tag">is_impression_galia_nouvelle</field>
+        </record>
+    </data>
+</odoo>

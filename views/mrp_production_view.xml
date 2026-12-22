@@ -66,6 +66,10 @@
                         name="liste_mouvements_action"
                         class="oe_stat_button" icon="fa-list"
                     />
+                    <button string="Étiquettes GALIA" type="object"
+                        name="impression_galia_action"
+                        class="oe_stat_button" icon="fa-print"
+                    />
                  </xpath>
                 <xpath expr="//button[@name='button_mark_done'][1]" position="before">
                     <button 

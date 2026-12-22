@@ -4,9 +4,9 @@ from odoo.exceptions import ValidationError  # type: ignore
 from subprocess import PIPE, Popen
 from xmlrpc import client as xmlrpclib
 from datetime import datetime
-import os
 import re
 import psycopg2         # type: ignore
+import psycopg2.errors  # type: ignore
 import psycopg2.extras  # type: ignore
 import logging
 _logger = logging.getLogger(__name__)
@@ -33,6 +33,45 @@ class is_galia_base(models.Model):
     point_dechargement  = fields.Char('Point de déchargement', tracking=True, help="Champ 'CodeIdentificationPointDechargement' pour EDI Weidplas")
     code_routage        = fields.Char('Code routage'         , tracking=True, help="Champ 'CodeRoutage' pour EDI Weidplas")
     point_destination   = fields.Char('Point destination'    , tracking=True, help="Champ 'CodeIdentificationPointDestination' pour EDI Weidplas")
+
+
+    def init(self):
+        """Demande 2186 : compteur des n° d'étiquette et index unique des cartons (utilisés dans odoo0), à la place du
+        verrou /tmp/imprime-etiquette-galia.lock"""
+        super().init()
+        cr = self._cr
+
+        #** Compteur : ne recule jamais, avancé si des étiquettes ont été créées sans lui
+        cr.execute("CREATE SEQUENCE IF NOT EXISTS is_galia_base_num_eti_seq MINVALUE 1 MAXVALUE 799999999 START 100000001")
+        cr.execute("""
+            SELECT setval('is_galia_base_num_eti_seq', m.num_eti)
+            FROM (SELECT max(num_eti) AS num_eti FROM is_galia_base WHERE num_eti<800000000) m, is_galia_base_num_eti_seq s
+            WHERE m.num_eti>=s.last_value
+        """)
+
+        #** Un carton n'a qu'une étiquette (doublons avant le 07/02/2024 et étiquettes Reception non concernés)
+        try:
+            with cr.savepoint():
+                cr.execute("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS is_galia_base_carton_uniq
+                    ON is_galia_base (soc, type_eti, num_of, num_carton)
+                    WHERE type_eti IN ('OF','Commande','CodePG') AND date_creation>='2024-02-07'
+                """)
+        except psycopg2.errors.UniqueViolation as e:
+            _logger.error("Index is_galia_base_carton_uniq non créé, cartons en double à corriger : %s", e)
+
+
+    def nouveau_num_eti(self):
+        """Nouveau n° d'étiquette (odoo0) : 2 demandes en même temps ont toujours 2 numéros différents.
+        Appelée aussi par Impression_Etiquette_Reception.php"""
+        cr = self._cr
+        while True:
+            cr.execute("SELECT nextval('is_galia_base_num_eti_seq')")
+            num_eti = cr.fetchone()[0]
+            #** Numéro déjà pris par une étiquette créée sans le compteur : numéro suivant
+            cr.execute("SELECT 1 FROM is_galia_base WHERE num_eti=%s", [num_eti])
+            if not cr.fetchone():
+                return num_eti
 
 
     def str2int(self,val):
@@ -126,10 +165,27 @@ class is_galia_base(models.Model):
         return res
         
 
-    def creer_etiquette(self, vals={}): #, vals={}):
+    def creer_etiquette(self, vals={}):
+        """Contrôle et crée (ou réimprime) les étiquettes dans odoo0 et retourne le code ZPL. Appelée par
+        Impression_Etiquette_Galia.php et par les bases des sites.
+        Tout ou rien : si un des cartons vient d'être créé par une autre demande, aucune étiquette n'est créée"""
+        vals = vals or {}
+        try:
+            with self._cr.savepoint():
+                return self._creer_etiquette(vals)
+        except psycopg2.errors.UniqueViolation:
+            zzCode = vals.get('zzCode')
+            _logger.warning("Etiquettes Galia %s : cartons %s à %s créés en même temps par une autre demande", zzCode, vals.get('zzDebut'), vals.get('zzFin'))
+            return {
+                'Msg'   : "Etiquettes %s en cours d'impression par un autre utilisateur, aucune étiquette créée : recommencez !\n"%zzCode,
+                'MsgOK' : "",
+                'Action': "",
+                'ZPL'   : "",
+            }
+
+
+    def _creer_etiquette(self, vals):
         cr=self._cr
-        if vals==[]:
-            vals={}
         Action       = vals.get('ACTION')
         Soc          = vals.get('Soc')
         Etiquette    = vals.get('Etiquette')
@@ -149,6 +205,7 @@ class is_galia_base(models.Model):
         Etiq=""
         if (zzValidation=="OK"):
             SQL=""
+            params=[zzCode]
             # ** Requetes en fonction du type d'étiquette demandé *************
             if (Etiquette=="OF" or Etiquette=="CONTROLEES"):
                 SQL="""SELECT 
@@ -186,8 +243,8 @@ class is_galia_base(models.Model):
                                             left outer join is_dossierf                 id on pt.is_dossierf_id=id.id
 
                     WHERE rr.resource_type='material' and mp.state not in ('cancel') 
-                            and mp.name='%s'
-                """%zzCode
+                            and mp.name=%s
+                """
             if (Etiquette=="CodePG"):
                 SQL="""SELECT 
                         pt.id                   as product_id,
@@ -216,8 +273,8 @@ class is_galia_base(models.Model):
                                             inner join is_category                      ic on pt.is_category_id = ic.id
                                             inner join is_gestionnaire                  ig on pt.is_gestionnaire_id = ig.id
                                             left outer join is_type_etiquette          ite on pt.is_type_etiquette_id=ite.id
-                    WHERE pt.is_code='%s'
-                """%zzCode
+                    WHERE pt.is_code=%s
+                """
             if (Etiquette=="Commande"):
                 r = zzCode.split('/')
                 NumCde = r[0]
@@ -256,9 +313,10 @@ class is_galia_base(models.Model):
                                             inner join is_category                      ic on pt.is_category_id = ic.id
                                             inner join is_gestionnaire                  ig on pt.is_gestionnaire_id = ig.id
                                             left outer join is_type_etiquette          ite on pt.is_type_etiquette_id=ite.id
-                    WHERE po.name='%s' 
+                    WHERE po.name=%s
                     ORDER BY pol.id limit 1 offset %s
-                """%(NumCde,offset)
+                """
+                params=[NumCde,offset]
             company = self.env.user.company_id
             dbname='odoo16-%s'%Soc
             if company.is_postgres_host=='localhost':
@@ -270,7 +328,7 @@ class is_galia_base(models.Model):
                 Msg+="La connexion à la base %s a échouée !\n"%dbname
             if Msg=="":
                 cur = cnx.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-                cur.execute(SQL)
+                cur.execute(SQL, params)
                 rows = cur.fetchall()
                 NbLig = len(rows)
                 if NbLig==0:
@@ -351,25 +409,38 @@ class is_galia_base(models.Model):
                     if zzFin-zzDebut+1>NbMaxEtiquettes:
                         Msg+="Impossible d'imprimer plus de %s étiquettes à la fois (%s demandées) !\n"%(NbMaxEtiquettes, zzFin-zzDebut+1)
             if Msg=="":
-                #** Test si la quantité modifiée ******************************
-                if (zzNbPieces>0 and zzNbPieces!=Quantite):
-                    if zzMDP1!=company.is_mdp_quantite:
-                        Msg+="La quantité a été changée (%s => %s), la saisie du mot de passe est obligatoire !\n"%(Quantite,zzNbPieces)
-                    Quantite=zzNbPieces
+                #** Etiquettes de ces cartons déjà dans odoo0 *****************
+                cr.execute("""
+                    SELECT id, num_eti, num_carton, qt_pieces, date_creation
+                    FROM is_galia_base
+                    WHERE soc=%s AND type_eti=%s AND num_of=%s AND num_carton BETWEEN %s AND %s
+                    ORDER BY num_carton, id
+                """, [self.str2int(Soc),Etiquette,zzCode,zzDebut,zzFin])
+                existantes = {row2['num_carton']: row2 for row2 in cr.dictfetchall()}
+                #**************************************************************
+
+                #** Quantité de chaque carton *********************************
+                # Quantité saisie, sinon celle de l'étiquette déjà imprimée, sinon celle du conditionnement
+                quantites = {}
+                reprises  = []
+                for Nb in range(zzDebut, zzFin+1):
+                    reference = (existantes.get(Nb) or {}).get('qt_pieces') or Quantite
+                    if reference==Quantite:
+                        reference = Quantite # Même écriture sur l'étiquette que pour la première impression
+                    quantites[Nb] = reference
+                    if zzNbPieces>0 and zzNbPieces!=reference:
+                        quantites[Nb] = zzNbPieces
+                        msg="La quantité a été changée (%s => %s), la saisie du mot de passe est obligatoire !\n"%(reference,zzNbPieces)
+                        if zzMDP1!=company.is_mdp_quantite and msg not in Msg:
+                            Msg+=msg
+                    elif zzNbPieces<=0 and reference!=Quantite:
+                        reprises.append("%s (%s)"%(Nb,reference))
                 #**************************************************************
 
                 #** Test si les étiquettes existent déja dans odoo0 ***********
                 if zzMDP2!=company.is_mdp_reimprimer:
-                    for Nb in range(zzDebut, zzFin+1):
-                        SQL = """
-                            SELECT * FROM is_galia_base
-                            WHERE soc='%s' AND type_eti='%s' AND num_of='%s' AND num_carton='%s'
-                        """%(Soc,Etiquette,zzCode,Nb)
-                        cr.execute(SQL)
-                        rows2=cr.dictfetchall()
-                        for row2 in rows2:
-                            Msg+="Etiquette %s - %s  déjà imprimée dans odoo0, la saisie du mot de passe est obligatoire !\n"%(zzCode,Nb)
-                            zzAction=""
+                    for Nb in existantes:
+                        Msg+="Etiquette %s - %s  déjà imprimée dans odoo0, la saisie du mot de passe est obligatoire !\n"%(zzCode,Nb)
                 #**************************************************************
 
             if Msg!="":
@@ -377,27 +448,14 @@ class is_galia_base(models.Model):
             else:
                 Action="Imprimer"
                 if zzAction=="":
-                    MsgOK="<div class=NomalNL>Cliquez sur OK pour lancer l'impression <div>"
-
-            #** Test si impression en cours ***********************************
-            if zzAction=="Imprimer" and Msg=="":
-                path_lock='/tmp/imprime-etiquette-galia.lock'
-                if os.path.exists(path_lock):
-                    f = open(path_lock, "r")
-                    Msg = f.read() 
-            #******************************************************************
+                    if reprises:
+                        MsgOK+="<div class=NormalLB>Quantité de l'étiquette déjà imprimée reprise, carton (quantité) : %s</div>"%', '.join(reprises)
+                    MsgOK+="<div class=NomalNL>Cliquez sur OK pour lancer l'impression <div>"
 
             if zzAction=="Imprimer" and Msg=="":
-                #** Lock pour ne pas avoir 2 étiquettes avec le même numéro ***
-                f = open(path_lock,'w')
-                f.write("Etiquettes %s en cours d'impression par %s (site=%s)"%(zzCode,user_name,Soc))
-                f.close()
-                #**************************************************************
-
                 Action=""
                 for Nb in range(zzDebut, zzFin+1):
-                    #time.sleep(1)
-
+                    Quantite = quantites[Nb]
 
                     #** Intitialisation des variables pour l'étiquette ********
                     FN10="" # REF FRNS (30S)
@@ -455,33 +513,16 @@ class is_galia_base(models.Model):
                     FN3  = Quantite             # Quantité dans le carton
                     FN5  = Fournisseur          # Fournisseur (V)
 
-                    # ** Recherche si étiquette existe dans odoo0 *************
-                    SQL = """
-                        SELECT num_eti, id, date_creation
-                        FROM is_galia_base 
-                        WHERE soc='%s' AND type_eti='%s' AND num_of='%s' AND num_carton='%s' 
-                    """%(Soc,Etiquette,zzCode,Nb)
-                    cr.execute(SQL)
-                    rows2=cr.dictfetchall()
+                    # ** Etiquette déjà dans odoo0, sinon nouveau numéro ******
                     num_eti       = False
                     etiquette_id  = False
                     date_creation = datetime.now()
-                    for row2 in rows2:
-                        num_eti       = row2['num_eti']
-                        etiquette_id  = row2['id']
-                        date_creation = row2['date_creation']
-                    #**********************************************************
-
-                    #** Recherche dernier N Etiquette dans odoo0 **************
-                    if num_eti==False:
-                        SQL = "SELECT max(num_eti) AS numeti FROM is_galia_base WHERE num_eti<800000000 "
-                        cr.execute(SQL)
-                        rows2=cr.dictfetchall()
-                        FN7=100000000
-                        for row2 in rows2:
-                            FN7=row2['numeti']+1; # N° Etiquette
-                    else:
-                        FN7=num_eti
+                    existante = existantes.get(Nb)
+                    if existante:
+                        num_eti       = existante['num_eti']
+                        etiquette_id  = existante['id']
+                        date_creation = existante['date_creation']
+                    FN7 = num_eti or self.nouveau_num_eti() # N° Etiquette
                     #**********************************************************
 
                     if (Cat<10 or Cat==46 or Cat==48):
@@ -758,8 +799,6 @@ class is_galia_base(models.Model):
                     MsgOK+="<div class=NormalLB>Impression et enregistrement étiquette %s dans odoo0 éffectué avec succés.</div>"%Info
                     #**********************************************************
 
-                os.unlink(path_lock)
-
 
         #** Code ZPL final ****************************************************
         ZPL=''
@@ -835,11 +874,15 @@ class is_galia_base(models.Model):
 
 
         if imprimante and ZPL!='':
-            cmd = 'echo "'+ZPL+'" | lpr -P'+imprimante
-            p = Popen(cmd, shell=True, stdout=PIPE, stderr=PIPE)
-            stdout, stderr = p.communicate()
-            if stderr:
-                msg="Impossible d'imprimer sur %s !\n%s"%(imprimante,stderr.decode("utf-8"))
+            #** Sans shell : le code ZPL contient la désignation de l'article et la saisie de l'utilisateur
+            try:
+                p = Popen(['lpr', '-P'+imprimante], stdin=PIPE, stdout=PIPE, stderr=PIPE)
+                stdout, stderr = p.communicate((ZPL+"\n").encode("utf-8"))
+                erreur = stderr.decode("utf-8", "replace") or (p.returncode and "Code erreur lpr : %s"%p.returncode)
+            except OSError as e:
+                erreur = str(e)
+            if erreur:
+                msg="Impossible d'imprimer sur %s !\n%s"%(imprimante,erreur)
                 _logger.error(msg)
                 raise ValidationError(msg)
             msg='Envoi code ZPL sur imprimante %s'%imprimante

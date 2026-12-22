@@ -1,0 +1,4 @@
+// Mots de passe d'impression Galia : champ texte affiché en points, pour que Firefox ne propose pas de l'enregistrer
+.o_is_mdp_masque input {
+    -webkit-text-security: disc;
+}
