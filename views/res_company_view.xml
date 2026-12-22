@@ -95,6 +95,7 @@
                                 <field name="is_cout_ctrl_qualite_vendu_fournisseur"/>
                                 <field name="is_dossier_interface_cegid"/>
                                 <field name="is_calendrier_expedition_id"/>
+                                <field name="is_destockage_scan_uc"/>
                                 <field 
                                     name="is_cachet_plastigray" 
                                     widget="image" class="oe_center oe_avatar" 

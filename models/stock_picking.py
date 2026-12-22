@@ -93,6 +93,24 @@ class stock_picking(models.Model):
     is_alerte_obligatoire     = fields.Text("Champs obligatoires", compute='_compute_is_alerte_obligatoire', store=False, readonly=True)
     is_bl_pdf_ids             = fields.One2many('is.stock.picking.pdf', 'picking_id', 'BL PDF')
     is_envoi_bl_mail          = fields.Selection(related='partner_id.is_envoi_bl_mail', readonly=True)
+    is_a_scanner              = fields.Boolean("À scanner", compute='_compute_is_a_scanner', store=True, readonly=False, copy=False, tracking=True,
+        help="Demande 2208 : cochée, les lots sortis sont ceux des UC scannées sur la liste à servir (validation bloquée si une ligne "
+             "n'est pas scannée en totalité ou si le stock du lot est insuffisant) ; décochée, lots sortis en FIFO")
+
+
+    # Le BL est créé vide puis ses lignes y sont rattachées : calcul au rattachement des lignes, pas dans le create.
+    # Une modification à la main est conservée tant que l'emplacement et les articles du BL ne changent pas
+    @api.depends('location_id','picking_type_id','move_ids.product_id')
+    def _compute_is_a_scanner(self):
+        for obj in self:
+            if obj.state in ('done','cancel'):
+                # BL validé ou annulé : valeur conservée (une méthode de calcul doit affecter chaque enregistrement)
+                obj.is_a_scanner = obj.is_a_scanner
+                continue
+            a_scanner = False
+            if obj.company_id.is_destockage_scan_uc and obj.picking_type_id.code=='outgoing' and not obj.location_id.is_stock_client:
+                a_scanner = any(move.product_id.is_category_id.a_scanner for move in obj.move_ids)
+            obj.is_a_scanner = a_scanner
 
     @api.depends('move_ids_without_package','is_point_dechargement','is_plaque_immatriculation','is_dossier_transport')
     def _compute_is_alerte_obligatoire(self):
@@ -951,9 +969,114 @@ class stock_picking(models.Model):
 
 
     def button_validate(self):
-        self.action_assign()
+        a_scanner = self.filtered(lambda p: p.picking_type_id.code=='outgoing' and p.is_a_scanner)
+        a_scanner.affecter_lots_uc()
+        (self-a_scanner).action_assign()
         res=super().button_validate()
+        #** Demande 2208 : trace du mode de déstockage (chatter et journal Odoo) **
+        for obj in self.filtered(lambda p: p.picking_type_id.code=='outgoing' and p.state=='done'):
+            mode = "selon les UC scannées" if obj.is_a_scanner else "en FIFO"
+            lots = ["%s lot %s (%s)"%(ml.product_id.is_code, ml.lot_id.name or 'sans lot', ml.qty_done) for ml in obj.move_line_ids]
+            _logger.info("BL %s : déstockage %s : %s"%(obj.name, mode, ", ".join(lots)))
+            obj.message_post(body=Markup("Déstockage %s :<ul>%s</ul>")%(mode, Markup('').join(Markup('<li>%s</li>')%l for l in lots)))
+        #**********************************************************************
         return True
+
+
+    def _trace_erreur_destockage(self, msg):
+        """Demande 2208 : erreur de validation dans le chatter du BL et dans le journal Odoo. Message écrit par un curseur à part,
+        car l'erreur annule la transaction en cours"""
+        self.ensure_one()
+        _logger.warning(msg.replace("\n", " | "))
+        try:
+            with self.env.registry.cursor() as cr:
+                # Pas d'attente si le BL est verrouillé par la transaction en cours : la trace est alors seulement dans le journal
+                cr.execute("SET LOCAL lock_timeout = '5s'")
+                env = api.Environment(cr, self.env.uid, self.env.context)
+                env['stock.picking'].browse(self.id).message_post(body=Markup("<br/>").join(msg.split("\n")))
+        except Exception as e:
+            _logger.warning("BL %s : erreur non écrite dans le chatter (%s)"%(self.name, e))
+
+
+    def affecter_lots_uc(self):
+        """Demande 2208 : lignes de mouvement du BL créées avec les lots des UC scannées sur la liste à servir, et non en FIFO.
+        Bloque si une ligne n'est pas scannée en totalité ou si le stock d'un lot est insuffisant dans l'emplacement du BL"""
+        for obj in self:
+            fin_msg = "\n\nScanner les UC manquantes, faire des BL séparés, ou décocher « À scanner » sur le BL pour le valider en FIFO"
+            liste_servir = obj.sale_id.is_liste_servir_id
+            if not liste_servir:
+                msg = "BL %s « À scanner » : validation impossible car il n'est pas issu d'une liste à servir%s"%(obj.name, fin_msg)
+                obj._trace_erreur_destockage(msg)
+                raise ValidationError(msg)
+            moves = obj.move_ids_without_package.filtered(lambda m: m.state not in ('done','cancel'))
+
+            #** Quantités par article et par lot des UC scannées ***************
+            erreurs = []
+            lots_uc = {}  # product -> {lot: quantité}
+            ucs = self.env['is.galia.base.uc'].search([('um_id.liste_servir_id','=',liste_servir.id)], order='id')
+            for uc in ucs:
+                for lot, qt in uc.get_lots():
+                    if not lot:
+                        erreurs.append("%s : lot %s de l'UC %s non trouvé"%(uc.product_id.is_code, uc.production or '', uc.num_eti))
+                        continue
+                    lots = lots_uc.setdefault(uc.product_id, {})
+                    lots[lot] = lots.get(lot, 0)+qt
+            #******************************************************************
+
+            #** Contrôle : quantité scannée = quantité du BL, par article *****
+            qt_bl = {}
+            for move in moves:
+                qt_bl[move.product_id] = qt_bl.get(move.product_id, 0)+move.product_uom_qty
+            for product in qt_bl.keys() | lots_uc.keys():
+                qt_uc = sum(lots_uc.get(product, {}).values())
+                if abs(qt_bl.get(product, 0)-qt_uc)>0.0001:
+                    erreurs.append("%s : Qt BL=%s, Qt UC scannées=%s"%(product.is_code, qt_bl.get(product, 0), qt_uc))
+            #******************************************************************
+
+            #** Contrôle : stock des lots dans l'emplacement du BL ************
+            for product, lots in lots_uc.items():
+                for lot, qt in lots.items():
+                    domain = [
+                        ('product_id' ,'=', product.id),
+                        ('location_id','=', obj.location_id.id),
+                        ('lot_id'     ,'=', lot.id),
+                    ]
+                    stock = sum(self.env['stock.quant'].search(domain).mapped('quantity'))
+                    if stock<qt:
+                        erreurs.append("%s : stock insuffisant dans l'emplacement %s pour le lot %s : Stock=%s < Qt UC=%s"%(product.is_code, obj.location_id.name, lot.name, stock, qt))
+            #******************************************************************
+
+            if erreurs:
+                msg = "BL %s « À scanner » : validation impossible\n\n%s%s"%(obj.name, "\n".join(erreurs), fin_msg)
+                obj._trace_erreur_destockage(msg)
+                raise ValidationError(msg)
+
+            #** Lignes de mouvement avec les lots des UC **********************
+            # Article sur plusieurs lignes : lots répartis sur les lignes dans l'ordre
+            for product, lots in lots_uc.items():
+                reste_lots = list(lots.items())
+                for move in moves.filtered(lambda m: m.product_id==product):
+                    move.move_line_ids.unlink()
+                    reste = move.product_uom_qty
+                    while reste>0.0001 and reste_lots:
+                        lot, qt_lot = reste_lots[0]
+                        qt = min(reste, qt_lot)
+                        self.env['stock.move.line'].create({
+                            "move_id"         : move.id,
+                            "picking_id"      : obj.id,
+                            "product_id"      : product.id,
+                            "product_uom_id"  : move.product_uom.id,
+                            "location_id"     : move.location_id.id,
+                            "location_dest_id": move.location_dest_id.id,
+                            "lot_id"          : lot.id,
+                            "qty_done"        : qt,
+                        })
+                        reste -= qt
+                        if qt_lot-qt>0.0001:
+                            reste_lots[0] = (lot, qt_lot-qt)
+                        else:
+                            reste_lots.pop(0)
+            #******************************************************************
 
 
     def action_assign(self):

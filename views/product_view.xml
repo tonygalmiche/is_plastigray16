@@ -256,6 +256,7 @@
                             <field name="calcul_cout"/>
                             <field name="a_inventorier"/> 
                             <field name="limiter_designation_35"/>
+                            <field name="a_scanner"/>
                         </group>
                     </sheet>
                     <div class="oe_chatter">
@@ -278,7 +279,8 @@
                     <field name="calcul_cout"/>
                     <field name="a_inventorier"/> 
                     <field name="limiter_designation_35"/>
-                    <field name="active" invisible="1"/> 
+                    <field name="a_scanner"/>
+                    <field name="active" invisible="1"/>
                 </tree>
             </field>
         </record>

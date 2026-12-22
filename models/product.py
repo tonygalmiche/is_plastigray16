@@ -99,6 +99,9 @@ class is_category(models.Model):
         help="Si cette case est cochée, les articles de cette catégorie seront inventoriés",default=True)
     limiter_designation_35 = fields.Boolean('Limiter la désignation à 35 caractères', default=True, tracking=True, \
         help="Si cette case est cochée, la désignation des articles de cette catégorie sera limitée à 35 caractères")
+    a_scanner = fields.Boolean('À scanner', tracking=True, \
+        help="Demande 2208 : articles livrés avec leurs UC scannées. Un BL avec un article de cette catégorie est coché « À scanner » "
+             "(si la case de la fiche société est cochée)")
 
     def _calcul_cout(self):
         cats=self.search([('calcul_cout', '=', True)])

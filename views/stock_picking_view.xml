@@ -329,6 +329,9 @@
                     <field name="is_date_envoi_bl_mail"      attrs="{'invisible': [('is_date_envoi_bl_mail', '=', False)]}"/> 
                     <field name="is_date_traitement_edi"     attrs="{'invisible': [('is_date_traitement_edi', '=', False)]}"/> 
                 </xpath>
+                <field name="move_type" position="after">
+                    <field name="is_a_scanner" attrs="{'invisible': [('picking_type_code', '!=', 'outgoing')], 'readonly': [('state', 'in', ('done','cancel'))]}"/>
+                </field>
                 <page name="operations" position="after">
                     <page string="Colisage">
                         <group>

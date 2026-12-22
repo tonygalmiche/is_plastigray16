@@ -44,6 +44,11 @@ class res_company(models.Model):
     is_sms_password = fields.Char('SMS password')
     is_sms_from     = fields.Char('SMS from')
 
+    is_destockage_scan_uc = fields.Boolean('Déstockage des BL selon les UC scannées',
+        help="Demande 2208 : si cette case est cochée, la case « À scanner » des BL est cochée à leur création (hors emplacement "
+             "« Stock client (consignation) », articles d'une catégorie « À scanner ») et les lots sortis sont ceux des UC scannées, "
+             "et non plus en FIFO")
+
     is_calendrier_expedition_id = fields.Many2one('res.partner', "Site d'expéditions et de réceptions", 
         domain=[('is_company','=',True),('is_code','=','EXP')], 
         help="Calendrier utilisé dans le calcul de la date d'expédition des commandes des clients (code adresse=EXP)")
