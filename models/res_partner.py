@@ -1115,6 +1115,13 @@ class res_partner(models.Model):
         
         return super(res_partner, self)._search(args, offset=offset, limit=limit, order=order, count=count, access_rights_uid=access_rights_uid)
 
+    # Le nom affiché est enregistré en base : sans ces 2 champs (ajoutés au nom par _get_name), les liens vers la fiche
+    # gardaient l'ancien code après une modification. S'ajoute aux champs déjà suivis par Odoo (name, is_company...)
+    @api.depends('is_code', 'is_adr_code')
+    def _compute_display_name(self):
+        return super()._compute_display_name()
+
+
     def _get_name(self):
         """ Utility method to allow name_get to be overrided without re-browse the partner """
         partner = self
