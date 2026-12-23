@@ -21,7 +21,8 @@ class product_pricelist_item(models.Model):
     is_gestionnaire_id = fields.Many2one('is.gestionnaire', "Gestionnaire", related='product_id.is_gestionnaire_id', readonly=True)
     min_quantity       = fields.Float('Quantité minimum', required=True, digits=(14, 4))
     # Liste de prix de la version (avant : 1re liste par défaut d'Odoo à la création, vide pour les lignes de la v8)
-    pricelist_id       = fields.Many2one('product.pricelist', 'Liste de prix', required=False, related='price_version_id.pricelist_id', store=True)
+    # default=None (et non False) : retire la valeur par défaut d'Odoo, inutile ici (avertissement « Redundant default »)
+    pricelist_id       = fields.Many2one('product.pricelist', 'Liste de prix', required=False, related='price_version_id.pricelist_id', store=True, default=None)
     price_version_id   = fields.Many2one('product.pricelist.version', 'Version', required=False, index=True)
     #company_id         = fields.Many2one(default=1)
     applied_on         = fields.Selection(default='0_product_variant') # Modif valeur par défaut du 16/03/2024
