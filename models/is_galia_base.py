@@ -50,8 +50,9 @@ class is_galia_base(models.Model):
         """)
 
         #** Un carton n'a qu'une étiquette (doublons avant le 07/02/2024 et étiquettes Reception non concernés)
+        #** flush=False : ne pas lancer les calculs en attente, les colonnes des autres modèles ne sont pas toutes créées
         try:
-            with cr.savepoint():
+            with cr.savepoint(flush=False):
                 cr.execute("""
                     CREATE UNIQUE INDEX IF NOT EXISTS is_galia_base_carton_uniq
                     ON is_galia_base (soc, type_eti, num_of, num_carton)
