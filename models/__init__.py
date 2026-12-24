@@ -109,3 +109,4 @@ from . import is_reception_sous_traitance
 from . import is_retour_client
 from . import is_reintegration_um
 from . import is_impression_galia
+from . import is_analyse_mur_qualite  # vues SQL : après les modèles qu'elles lisent

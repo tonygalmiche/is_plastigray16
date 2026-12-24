@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Liste ouverte par un clic sur une tuile des tableaux de bord -->
+    <record model="ir.ui.view" id="is_analyse_mur_qualite_tree_view">
+        <field name="name">is_analyse_mur_qualite_tree_view</field>
+        <field name="model">is.analyse.mur.qualite</field>
+        <field name="arch" type="xml">
+            <tree create="false" edit="false" delete="false">
+                <field name="saisie_id" widget="many2one_clickable"/>
+                <field name="date_saisie"/>
+                <field name="gamme_id" widget="many2one_clickable"/>
+                <field name="type_gamme"/>
+                <field name="moule_dossierf"/>
+                <field name="nb_pieces_controlees" sum="Total"/>
+                <field name="nb_rebuts" sum="Total"/>
+                <field name="tps_passe" sum="Total"/>
+                <field name="cout_rebuts" sum="Total"/>
+                <field name="cout_heures" sum="Total"/>
+                <field name="cout_total" sum="Total"/>
+            </tree>
+        </field>
+    </record>
+    <record model="ir.ui.view" id="is_analyse_mur_qualite_search_view">
+        <field name="name">is_analyse_mur_qualite_search_view</field>
+        <field name="model">is.analyse.mur.qualite</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="moule_dossierf"/>
+                <field name="gamme_id"/>
+                <field name="type_gamme"/>
+                <group expand="0" string="Regrouper par">
+                    <filter string="Type de gamme" name="group_type_gamme" context="{'group_by': 'type_gamme'}"/>
+                    <filter string="Moule / Dossier F" name="group_moule_dossierf" context="{'group_by': 'moule_dossierf'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+</odoo>
