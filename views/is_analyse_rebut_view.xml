@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Listes ouvertes par un clic sur une tuile des tableaux de bord -->
+    <record model="ir.ui.view" id="is_analyse_rebut_of_tree_view">
+        <field name="name">is_analyse_rebut_of_tree_view</field>
+        <field name="model">is.analyse.rebut.of</field>
+        <field name="arch" type="xml">
+            <tree create="false" edit="false" delete="false">
+                <field name="of_id" widget="many2one_clickable"/>
+                <field name="heure_debut"/>
+                <field name="moule"/>
+                <field name="code_article"/>
+                <field name="client_id" optional="show"/>
+                <field name="secteur_activite_id" optional="show"/>
+                <field name="presse_id" optional="show"/>
+                <field name="ilot_id" optional="show"/>
+                <field name="qt_theorique" sum="Total"/>
+                <field name="qt_declaree" sum="Total"/>
+                <field name="qt_rebut_theo" sum="Total"/>
+                <field name="cout"/>
+                <field name="cout_rebut_theo" sum="Total"/>
+                <field name="tps_theorique" sum="Total"/>
+            </tree>
+        </field>
+    </record>
+    <record model="ir.ui.view" id="is_analyse_rebut_of_search_view">
+        <field name="name">is_analyse_rebut_of_search_view</field>
+        <field name="model">is.analyse.rebut.of</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="of_id"/>
+                <field name="moule"/>
+                <field name="code_article"/>
+                <field name="client_id"/>
+                <field name="presse_id"/>
+                <group expand="0" string="Regrouper par">
+                    <filter string="Moule" name="group_moule" context="{'group_by': 'moule'}"/>
+                    <filter string="Client" name="group_client" context="{'group_by': 'client_id'}"/>
+                    <filter string="Secteur d'activité" name="group_secteur" context="{'group_by': 'secteur_activite_id'}"/>
+                    <filter string="Ilot" name="group_ilot" context="{'group_by': 'ilot_id'}"/>
+                    <filter string="Equipement" name="group_presse" context="{'group_by': 'presse_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record model="ir.ui.view" id="is_analyse_rebut_declaration_tree_view">
+        <field name="name">is_analyse_rebut_declaration_tree_view</field>
+        <field name="model">is.analyse.rebut.declaration</field>
+        <field name="arch" type="xml">
+            <tree create="false" edit="false" delete="false">
+                <field name="date_heure"/>
+                <field name="of_id" widget="many2one_clickable"/>
+                <field name="heure_debut"/>
+                <field name="moule"/>
+                <field name="presse_id"/>
+                <field name="defaut_id"/>
+                <field name="qt_rebut" sum="Total"/>
+                <field name="cout_rebut" sum="Total"/>
+            </tree>
+        </field>
+    </record>
+    <record model="ir.ui.view" id="is_analyse_rebut_declaration_search_view">
+        <field name="name">is_analyse_rebut_declaration_search_view</field>
+        <field name="model">is.analyse.rebut.declaration</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="of_id"/>
+                <field name="moule"/>
+                <field name="presse_id"/>
+                <field name="defaut_id"/>
+                <group expand="0" string="Regrouper par">
+                    <filter string="Type de défaut" name="group_defaut" context="{'group_by': 'defaut_id'}"/>
+                    <filter string="Moule" name="group_moule" context="{'group_by': 'moule'}"/>
+                    <filter string="Equipement" name="group_presse" context="{'group_by': 'presse_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+</odoo>
